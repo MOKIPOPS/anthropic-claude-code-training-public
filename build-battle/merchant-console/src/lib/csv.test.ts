@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { Payment } from "@/data/types"
-import { EXPORT_COLUMNS, exportFilename, toCsv } from "./csv"
+import {
+  DEFAULT_EXPORT_COLUMNS,
+  EXPORT_COLUMNS,
+  exportFilename,
+  exportScopeLabel,
+  parseExportColumns,
+  parseExportScope,
+  toCsv,
+} from "./csv"
 
 /**
  * The export is the file ops hands to a merchant, so a broken cell is a
@@ -81,5 +89,64 @@ describe("exportFilename", () => {
     expect(exportFilename(new Date("2026-03-14T23:00:00.000Z"))).toBe(
       "payments-2026-03-14.csv",
     )
+  })
+
+  it("puts the scope before the date", () => {
+    expect(
+      exportFilename(new Date("2026-08-13T23:00:00.000Z"), "disputed"),
+    ).toBe("payments-disputed-2026-08-13.csv")
+  })
+})
+
+describe("parseExportColumns", () => {
+  it("leaves the card last four out by default, and nothing else", () => {
+    expect(parseExportColumns(null)).toEqual(DEFAULT_EXPORT_COLUMNS)
+    expect(
+      EXPORT_COLUMNS.filter((c) => !DEFAULT_EXPORT_COLUMNS.includes(c)),
+    ).toEqual(["last4"])
+    expect(toCsv([payment], DEFAULT_EXPORT_COLUMNS)).not.toContain("4242")
+  })
+
+  it("includes the last four when asked for", () => {
+    expect(parseExportColumns("id,last4")).toEqual(["id", "last4"])
+  })
+
+  it("returns file order without duplicates", () => {
+    expect(parseExportColumns("currency,amount,id,amount")).toEqual([
+      "id",
+      "amount",
+      "currency",
+    ])
+  })
+
+  it("rejects an empty list and any unknown name", () => {
+    expect(parseExportColumns("")).toBeNull()
+    expect(parseExportColumns("id,merchantId")).toBeNull()
+    expect(parseExportColumns("id,__proto__")).toBeNull()
+  })
+})
+
+describe("parseExportScope", () => {
+  it("defaults to the current filter and rejects unknown scopes", () => {
+    expect(parseExportScope(null)).toBe("current")
+    expect(parseExportScope("all")).toBe("all")
+    expect(parseExportScope("everything")).toBeNull()
+  })
+})
+
+describe("exportScopeLabel", () => {
+  it("names the status, and ignores filters when exporting everything", () => {
+    expect(exportScopeLabel("current", { status: "disputed" })).toBe("disputed")
+    expect(exportScopeLabel("all", { status: "disputed" })).toBe("all")
+    expect(exportScopeLabel("current", { status: "all" })).toBe("all")
+  })
+
+  it("marks other filters without repeating client text", () => {
+    expect(exportScopeLabel("current", { search: '"; x=../a' })).toBe(
+      "filtered",
+    )
+    expect(
+      exportScopeLabel("current", { status: "failed", merchantId: "mch_01" }),
+    ).toBe("failed-filtered")
   })
 })

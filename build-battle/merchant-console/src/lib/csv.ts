@@ -1,13 +1,12 @@
 import { merchantById } from "@/data/merchants"
-import { Payment } from "@/data/types"
+import { Payment, PaymentFilters } from "@/data/types"
 import { formatMoney } from "./money"
 
 /**
  * CSV export for the payments table.
  *
- * The column set is fixed. Ops has asked for control over it — that is
- * NWP-101 — but today everyone gets every column, including the card
- * last four, whether or not the file is going to a merchant.
+ * Ops chooses the columns and the scope. Both arrive from the client, so they
+ * are checked here before they reach a file or a filename.
  */
 
 export const EXPORT_COLUMNS = [
@@ -24,6 +23,33 @@ export const EXPORT_COLUMNS = [
 ] as const
 
 export type ExportColumn = (typeof EXPORT_COLUMNS)[number]
+
+/** Files often go to merchants, so the card last four is opt-in. */
+export const DEFAULT_EXPORT_COLUMNS: readonly ExportColumn[] =
+  EXPORT_COLUMNS.filter((column) => column !== "last4")
+
+export type ExportScope = "current" | "all"
+
+/**
+ * Parse a comma-separated column list. Absent means the defaults; empty or
+ * unknown names return null so the caller can reject the request. Columns come
+ * back in file order, without duplicates.
+ */
+export function parseExportColumns(
+  param: string | null,
+): readonly ExportColumn[] | null {
+  if (param === null) return DEFAULT_EXPORT_COLUMNS
+  const requested = param.split(",")
+  const allowed: readonly string[] = EXPORT_COLUMNS
+  if (!requested.every((name) => allowed.includes(name))) return null
+  return EXPORT_COLUMNS.filter((column) => requested.includes(column))
+}
+
+/** Absent means the current filter; anything unknown returns null. */
+export function parseExportScope(param: string | null): ExportScope | null {
+  if (param === null) return "current"
+  return param === "current" || param === "all" ? param : null
+}
 
 function escapeCell(value: string): string {
   if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`
@@ -66,6 +92,25 @@ export function toCsv(
   return [header, ...rows].join("\n")
 }
 
-export function exportFilename(date = new Date()): string {
-  return `payments-${date.toISOString().slice(0, 10)}.csv`
+/**
+ * Name the rows in a file. Built only from the validated status and fixed
+ * words, so a search term or merchant id never reaches the filename.
+ */
+export function exportScopeLabel(
+  scope: ExportScope,
+  filters: PaymentFilters,
+): string {
+  if (scope === "all") return "all"
+  const { status, merchantId, search, from, to } = filters
+  const parts: string[] = []
+  if (status && status !== "all") parts.push(status)
+  if (merchantId || search?.trim() || from || to) parts.push("filtered")
+  return parts.join("-") || "all"
+}
+
+export function exportFilename(date = new Date(), scopeLabel?: string): string {
+  const day = date.toISOString().slice(0, 10)
+  return scopeLabel
+    ? `payments-${scopeLabel}-${day}.csv`
+    : `payments-${day}.csv`
 }
